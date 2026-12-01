@@ -1,6 +1,6 @@
 // 앱 파일을 캐시해 오프라인에서도 실행되게 합니다.
 // 파일을 수정해 다시 배포할 때는 아래 버전 숫자를 올려야 기존 사용자에게 업데이트가 반영됩니다.
-var CACHE = 'parrot-v3';
+var CACHE = 'parrot-v4';
 var FILES = [
   './',
   './index.html',

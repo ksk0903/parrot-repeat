@@ -239,13 +239,23 @@
 
   function stop() {
     running = false;
+    session++;                       // 정지 전에 예약된 모든 동작을 무효화
     clearTimeout(timer); clearInterval(countdown); clearTimeout(watchdog);
-    timer = countdown = null;
-    if (playNode) { try { playNode.onended = null; playNode.stop(); } catch (e) {} playNode = null; }
+    timer = countdown = watchdog = null;
+    if (playNode) {
+      try { playNode.onended = null; } catch (e) {}
+      try { playNode.stop(0); } catch (e) {}
+      try { playNode.disconnect(); } catch (e) {}
+      playNode = null;
+    }
     if (proc) { proc.onaudioprocess = null; try { proc.disconnect(); } catch (e) {} proc = null; }
     if (source) { try { source.disconnect(); } catch (e) {} source = null; }
-    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
-    if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
+    if (stream) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} stream = null; }
+    if (ctx) {
+      var old = ctx; ctx = null;
+      try { old.suspend(); } catch (e) {}            // 즉시 소리 차단
+      try { old.close(); } catch (e) {}
+    }
     releaseWakeLock();
     preroll = []; prerollLen = 0; chunks = []; total = 0;
     clearWave();
@@ -278,6 +288,7 @@
   }
 
   function onAudio(e) {
+    if (!running || !ctx) return;
     var input = e.inputBuffer.getChannelData(0);
     var n = input.length, sum = 0, i;
     for (i = 0; i < n; i++) sum += input[i] * input[i];
@@ -342,7 +353,8 @@
     clearInterval(countdown);
     countdown = setInterval(function () { updateCountdown(due); }, 200);
     clearTimeout(timer);
-    timer = setTimeout(function () { clearInterval(countdown); countdown = null; play(data); }, waitMs);
+    var sid = session;
+    timer = setTimeout(function () { clearInterval(countdown); countdown = null; if (sid === session) play(data, sid); }, waitMs);
   }
 
   function updateCountdown(due) {
@@ -350,8 +362,8 @@
     if (state === 'waiting') hintEl.textContent = s > 0 ? s + '초 후 재생' : '';
   }
 
-  function play(data) {
-    if (!running || !ctx) return;
+  function play(data, sid) {
+    if (!running || !ctx || sid !== session) return;
     if (ctx.state !== 'running' && ctx.resume) ctx.resume();
     var buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
     buf.getChannelData(0).set(data);
@@ -362,9 +374,9 @@
     setState('playing', '따라 말하는 중…', '');
     node.onended = function () {
       playNode = null;
-      if (!running) return;
+      if (!running || sid !== session) return;
       setState('waiting', '잠시만요…', '');          // 재생 잔향이 다시 녹음되지 않도록 잠깐 쉼
-      timer = setTimeout(function () { if (running) resetListening(); }, COOLDOWN * 1000);
+      timer = setTimeout(function () { if (running && sid === session) resetListening(); }, COOLDOWN * 1000);
     };
     node.start();
   }
