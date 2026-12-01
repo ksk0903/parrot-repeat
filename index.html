@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>따라말하기</title>
+<meta name="theme-color" content="#111827">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="따라말하기">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --bg:#111827; --fg:#f9fafb; --sub:#9ca3af; --card:#1f2937; --accent:#3b82f6; --stop:#ef4444; --rec:#f59e0b; --play:#10b981; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f3f4f6; --fg:#111827; --sub:#6b7280; --card:#ffffff; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 28px; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    -webkit-user-select: none; user-select: none; overscroll-behavior: none;
+  }
+  #status { font-size: 1.4rem; font-weight: 600; min-height: 1.8em; text-align: center; }
+  #hint { color: var(--sub); font-size: .95rem; min-height: 1.4em; text-align: center; margin-top: -16px; }
+  #btn {
+    width: min(60vw, 60vh, 240px); aspect-ratio: 1; border-radius: 50%; border: 0;
+    background: var(--accent); color: #fff; font-size: 1.6rem; font-weight: 700; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25); transition: background .2s, transform .1s;
+  }
+  #btn:active { transform: scale(.97); }
+  body[data-run="1"] #btn { background: var(--stop); }
+  body[data-state="recording"] #status { color: var(--rec); }
+  body[data-state="playing"] #status { color: var(--play); }
+  #meter { width: min(80vw, 320px); height: 10px; border-radius: 5px; background: var(--card); overflow: hidden; }
+  #bar { height: 100%; width: 0; background: var(--accent); transition: width .06s linear; }
+  body[data-state="recording"] #bar { background: var(--rec); }
+  body[data-state="playing"] #bar, body[data-state="waiting"] #bar { background: var(--play); }
+  label { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--sub); font-size: 1rem; }
+  .row { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: 1.2rem; }
+  input[type=number] {
+    width: 6.5em; padding: 12px; font-size: 1.5rem; text-align: center; border-radius: 12px;
+    border: 2px solid var(--card); background: var(--card); color: var(--fg);
+    -webkit-user-select: text; user-select: text;
+  }
+  input[type=number]:focus { outline: none; border-color: var(--accent); }
+</style>
+</head>
+<body data-state="idle" data-run="0">
+  <div id="status">시작 버튼을 누르세요</div>
+  <div id="hint"></div>
+  <button id="btn" type="button">시작</button>
+  <div id="meter"><div id="bar"></div></div>
+  <label>
+    말이 끝난 뒤 따라 말하기까지 대기 시간
+    <span class="row">
+      <input id="delay" type="number" inputmode="decimal" min="0" max="120" step="0.5" value="2">
+      초
+    </span>
+  </label>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---- 고정 설정값 ----
+  var HANGOVER = 0.9;      // 이 시간(초) 이상 조용하면 말이 끝난 것으로 판단
+  var MIN_SPEECH = 0.3;    // 이보다 짧은 소리는 무시
+  var MAX_RECORD = 60;     // 한 번에 녹음할 최대 길이(초)
+  var PREROLL = 0.4;       // 말 시작 직전 소리를 함께 저장(첫 음절 잘림 방지)
+  var TAIL_KEEP = 0.25;    // 말 끝 뒤 남길 무음(초)
+  var COOLDOWN = 0.5;      // 재생 직후 마이크 무시 시간(초)
+  var MAX_DELAY = 120;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var btn = $('btn'), statusEl = $('status'), hintEl = $('hint'), bar = $('bar'), delayEl = $('delay');
+
+  // 저장된 대기 시간 복원
+  try {
+    var saved = localStorage.getItem('delay');
+    if (saved !== null && isFinite(parseFloat(saved))) delayEl.value = saved;
+  } catch (e) {}
+
+  function getDelay() {
+    var v = parseFloat(String(delayEl.value).replace(',', '.'));
+    if (!isFinite(v) || v < 0) v = 0;
+    return Math.min(v, MAX_DELAY);
+  }
+  delayEl.addEventListener('input', function () {
+    try { localStorage.setItem('delay', String(delayEl.value)); } catch (e) {}
+  });
+
+  // ---- 상태 ----
+  var ctx = null, stream = null, source = null, proc = null, wakeLock = null;
+  var running = false, session = 0;
+  var state = 'idle';        // idle | listening | recording | waiting | playing
+  var timer = null, countdown = null, playNode = null, cooldownUntil = 0;
+
+  var preroll = [], prerollLen = 0;
+  var chunks = [], total = 0;
+  var voiceTime = 0, silentTime = 0, onset = 0, noise = 0.005;
+
+  function setState(s, text, hint) {
+    state = s;
+    document.body.dataset.state = s;
+    if (text !== undefined) statusEl.textContent = text;
+    hintEl.textContent = hint || '';
+  }
+
+  // ---- 시작 / 정지 ----
+  btn.addEventListener('click', function () { running ? stop() : start(); });
+
+  function start() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setState('idle', '이 브라우저는 마이크를 지원하지 않습니다', 'HTTPS 주소로 접속했는지 확인하세요');
+      return;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { setState('idle', '이 브라우저는 오디오를 지원하지 않습니다'); return; }
+
+    // 터치 직후 동기적으로 오디오를 깨워야 iPhone에서 재생이 허용됨
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+    ctx = new AC();
+    if (ctx.resume) ctx.resume();
+
+    var mine = ++session;
+    running = true;
+    document.body.dataset.run = '1';
+    btn.textContent = '정지';
+    setState('idle', '마이크 연결 중…');
+
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    }).then(function (s) {
+      if (!running || mine !== session) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = s;
+      source = ctx.createMediaStreamSource(stream);
+      proc = ctx.createScriptProcessor(2048, 1, 1);
+      proc.onaudioprocess = onAudio;
+      source.connect(proc);
+      proc.connect(ctx.destination);   // 출력은 무음(아무것도 쓰지 않음)
+      requestWakeLock();
+      resetListening();
+    }).catch(function (err) {
+      if (mine !== session) return;
+      stop();
+      var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      setState('idle', denied ? '마이크 권한이 필요합니다' : '마이크를 사용할 수 없습니다',
+        denied ? '브라우저 설정에서 마이크를 허용한 뒤 다시 시작하세요' : '');
+    });
+  }
+
+  function stop() {
+    running = false;
+    clearTimeout(timer); clearInterval(countdown);
+    timer = countdown = null;
+    if (playNode) { try { playNode.onended = null; playNode.stop(); } catch (e) {} playNode = null; }
+    if (proc) { proc.onaudioprocess = null; try { proc.disconnect(); } catch (e) {} proc = null; }
+    if (source) { try { source.disconnect(); } catch (e) {} source = null; }
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
+    releaseWakeLock();
+    preroll = []; prerollLen = 0; chunks = []; total = 0;
+    bar.style.width = '0';
+    document.body.dataset.run = '0';
+    btn.textContent = '시작';
+    setState('idle', '시작 버튼을 누르세요');
+  }
+
+  // ---- 화면 꺼짐 방지 (켜져 있어야 마이크가 계속 동작) ----
+  function requestWakeLock() {
+    try {
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }, function () {});
+    } catch (e) {}
+  }
+  function releaseWakeLock() {
+    try { if (wakeLock) wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && running) {
+      if (ctx && ctx.state !== 'running' && ctx.resume) ctx.resume();
+      requestWakeLock();
+    }
+  });
+
+  // ---- 듣기 ----
+  function resetListening() {
+    preroll = []; prerollLen = 0; chunks = []; total = 0;
+    voiceTime = silentTime = onset = 0;
+    setState('listening', '말씀하세요', '말이 끝나면 자동으로 따라 말합니다');
+  }
+
+  function onAudio(e) {
+    var input = e.inputBuffer.getChannelData(0);
+    var n = input.length, sum = 0, i;
+    for (i = 0; i < n; i++) sum += input[i] * input[i];
+    var rms = Math.sqrt(sum / n);
+    var dur = n / ctx.sampleRate;
+
+    bar.style.width = Math.min(100, rms * 600) + '%';
+
+    if (state === 'listening') {
+      var th = Math.max(0.015, noise * 4);
+      var copy = new Float32Array(input);
+      if (rms > th) {
+        onset++;
+        pushPreroll(copy);
+        if (onset >= 3) {                 // 약 0.1초 이상 이어지면 말 시작
+          chunks = preroll.slice(); total = prerollLen;
+          preroll = []; prerollLen = 0;
+          voiceTime = onset * dur; silentTime = 0;
+          setState('recording', '녹음 중…', '');
+        }
+      } else {
+        onset = 0;
+        noise = noise * 0.95 + rms * 0.05;   // 주변 소음 크기를 천천히 학습
+        pushPreroll(copy);
+      }
+    } else if (state === 'recording') {
+      chunks.push(new Float32Array(input)); total += n;
+      var th2 = Math.max(0.015, noise * 4) * 0.7;   // 말 도중에는 약간 낮은 기준으로 끊김 방지
+      if (rms > th2) { voiceTime += dur; silentTime = 0; }
+      else silentTime += dur;
+      if (silentTime >= HANGOVER || total / ctx.sampleRate >= MAX_RECORD) finishRecording();
+    }
+    // waiting / playing 중에는 마이크 입력을 무시 (재생음이 다시 녹음되는 것 방지)
+  }
+
+  function pushPreroll(chunk) {
+    preroll.push(chunk); prerollLen += chunk.length;
+    var max = PREROLL * ctx.sampleRate;
+    while (preroll.length > 1 && prerollLen - preroll[0].length >= max) prerollLen -= preroll.shift().length;
+  }
+
+  // ---- 녹음 종료 → 대기 → 재생 ----
+  function finishRecording() {
+    var rate = ctx.sampleRate;
+    if (voiceTime < MIN_SPEECH) { resetListening(); return; }
+
+    var trim = Math.max(0, Math.round((silentTime - TAIL_KEEP) * rate));
+    var len = Math.max(1, total - trim);
+    var data = new Float32Array(len), pos = 0;
+    for (var i = 0; i < chunks.length && pos < len; i++) {
+      var c = chunks[i], take = Math.min(c.length, len - pos);
+      data.set(take === c.length ? c : c.subarray(0, take), pos);
+      pos += take;
+    }
+    chunks = []; total = 0;
+
+    var waitMs = Math.max(0, getDelay() - silentTime) * 1000;   // 말이 실제로 끝난 시점부터 대기 시간 계산
+    var due = Date.now() + waitMs;
+    setState('waiting', '잠시 후 따라 말합니다', '');
+    updateCountdown(due);
+    clearInterval(countdown);
+    countdown = setInterval(function () { updateCountdown(due); }, 200);
+    clearTimeout(timer);
+    timer = setTimeout(function () { clearInterval(countdown); countdown = null; play(data); }, waitMs);
+  }
+
+  function updateCountdown(due) {
+    var s = Math.max(0, Math.ceil((due - Date.now()) / 1000));
+    if (state === 'waiting') hintEl.textContent = s > 0 ? s + '초 후 재생' : '';
+  }
+
+  function play(data) {
+    if (!running || !ctx) return;
+    if (ctx.state !== 'running' && ctx.resume) ctx.resume();
+    var buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    buf.getChannelData(0).set(data);
+    var node = ctx.createBufferSource();
+    node.buffer = buf;
+    node.connect(ctx.destination);
+    playNode = node;
+    setState('playing', '따라 말하는 중…', '');
+    node.onended = function () {
+      playNode = null;
+      if (!running) return;
+      setState('waiting', '잠시만요…', '');          // 재생 잔향이 다시 녹음되지 않도록 잠깐 쉼
+      timer = setTimeout(function () { if (running) resetListening(); }, COOLDOWN * 1000);
+    };
+    node.start();
+  }
+
+  // ---- 오프라인 지원 ----
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
