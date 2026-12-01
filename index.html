@@ -3,19 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>따라말하기</title>
-<meta name="theme-color" content="#111827">
+<title>수핑앵무새</title>
+<meta name="theme-color" content="#eef0f3" id="themeColor">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="따라말하기">
+<meta name="apple-mobile-web-app-title" content="수핑앵무새">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>
+  // 화면이 그려지기 전에 테마를 적용 (깜빡임 방지)
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('theme'); } catch (e) {}
+    if (t !== 'dark' && t !== 'light') t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 <style>
-  :root { --bg:#111827; --fg:#f9fafb; --sub:#9ca3af; --card:#1f2937; --accent:#3b82f6; --stop:#ef4444; --rec:#f59e0b; --play:#10b981; }
-  @media (prefers-color-scheme: light) {
-    :root { --bg:#f3f4f6; --fg:#111827; --sub:#6b7280; --card:#ffffff; }
+  :root {
+    --bg:#eef0f3; --fg:#111827; --sub:#6b7280; --card:#ffffff;
+    --btn-bg:linear-gradient(145deg,#ffffff,#e3e6ea); --btn-shadow:12px 12px 28px rgba(0,0,0,.16), -10px -10px 24px rgba(255,255,255,.95);
+    --mic:#0b0b0b; --wave:#0b0b0b; --accent:#2563eb; --stop:#ef4444; --rec:#f59e0b; --play:#10b981;
+  }
+  :root[data-theme="dark"] {
+    --bg:#0f141c; --fg:#f3f4f6; --sub:#9ca3af; --card:#1c2430;
+    --btn-bg:linear-gradient(145deg,#232c3a,#171d27); --btn-shadow:12px 12px 28px rgba(0,0,0,.55), -8px -8px 22px rgba(255,255,255,.04);
+    --mic:#f9fafb; --wave:#f9fafb; --accent:#60a5fa;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; }
@@ -23,25 +38,43 @@
     background: var(--bg); color: var(--fg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Malgun Gothic", sans-serif;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 28px; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    gap: 22px; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
     -webkit-user-select: none; user-select: none; overscroll-behavior: none;
   }
-  #status { font-size: 1.4rem; font-weight: 600; min-height: 1.8em; text-align: center; }
-  #hint { color: var(--sub); font-size: .95rem; min-height: 1.4em; text-align: center; margin-top: -16px; }
-  #btn {
-    width: min(60vw, 60vh, 240px); aspect-ratio: 1; border-radius: 50%; border: 0;
-    background: var(--accent); color: #fff; font-size: 1.6rem; font-weight: 700; cursor: pointer;
-    box-shadow: 0 8px 24px rgba(0,0,0,.25); transition: background .2s, transform .1s;
+  header {
+    position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center;
+    padding: max(14px, env(safe-area-inset-top)) 18px 0;
   }
+  header h1 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+  #theme {
+    width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--card); color: var(--fg);
+    font-size: 1.25rem; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+  }
+  #status { font-size: 1.35rem; font-weight: 600; min-height: 1.8em; text-align: center; }
+  #hint { color: var(--sub); font-size: .95rem; min-height: 1.4em; text-align: center; margin-top: -14px; }
+
+  #btn {
+    width: min(56vw, 44vh, 220px); aspect-ratio: 1; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--btn-bg); box-shadow: var(--btn-shadow); color: var(--mic);
+    display: flex; align-items: center; justify-content: center; transition: transform .1s, color .2s, box-shadow .2s;
+  }
+  #btn svg { width: 42%; height: 42%; fill: currentColor; }
   #btn:active { transform: scale(.97); }
-  body[data-run="1"] #btn { background: var(--stop); }
+  body[data-run="1"] #btn { color: var(--stop); box-shadow: var(--btn-shadow), 0 0 0 5px var(--stop); }
+
+  #label { font-size: 2rem; font-weight: 800; color: var(--accent); margin-top: -4px; text-align: center; }
+  #label small { display: block; font-size: .9rem; font-weight: 500; color: var(--sub); margin-top: 2px; }
+  body[data-run="1"] #label { color: var(--stop); }
+
+  #wave { display: flex; align-items: center; justify-content: center; gap: 5px; height: 56px; width: min(88vw, 340px); }
+  #wave i { flex: 0 0 5px; height: 6px; border-radius: 3px; background: var(--wave); opacity: .85; transition: height .05s linear; }
+  body[data-state="recording"] #wave i { background: var(--rec); }
+  body[data-state="playing"] #wave i { background: var(--play); }
+
   body[data-state="recording"] #status { color: var(--rec); }
   body[data-state="playing"] #status { color: var(--play); }
-  #meter { width: min(80vw, 320px); height: 10px; border-radius: 5px; background: var(--card); overflow: hidden; }
-  #bar { height: 100%; width: 0; background: var(--accent); transition: width .06s linear; }
-  body[data-state="recording"] #bar { background: var(--rec); }
-  body[data-state="playing"] #bar, body[data-state="waiting"] #bar { background: var(--play); }
-  label { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--sub); font-size: 1rem; }
+
+  label.delay { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--sub); font-size: 1rem; text-align: center; }
   .row { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: 1.2rem; }
   input[type=number] {
     width: 6.5em; padding: 12px; font-size: 1.5rem; text-align: center; border-radius: 12px;
@@ -49,14 +82,26 @@
     -webkit-user-select: text; user-select: text;
   }
   input[type=number]:focus { outline: none; border-color: var(--accent); }
+  @media (max-height: 640px) { body { gap: 12px; } #label small { display: none; } }
 </style>
 </head>
 <body data-state="idle" data-run="0">
+  <header>
+    <h1>수핑앵무새</h1>
+    <button id="theme" type="button" aria-label="다크모드 전환">🌙</button>
+  </header>
+
   <div id="status">시작 버튼을 누르세요</div>
   <div id="hint"></div>
-  <button id="btn" type="button">시작</button>
-  <div id="meter"><div id="bar"></div></div>
-  <label>
+
+  <button id="btn" type="button" aria-label="시작 또는 정지">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+  </button>
+  <div id="label">시작<small>버튼을 누르면 시작합니다</small></div>
+
+  <div id="wave" aria-hidden="true"></div>
+
+  <label class="delay">
     말이 끝난 뒤 따라 말하기까지 대기 시간
     <span class="row">
       <input id="delay" type="number" inputmode="decimal" min="0" max="120" step="0.5" value="2">
@@ -76,9 +121,33 @@
   var TAIL_KEEP = 0.25;    // 말 끝 뒤 남길 무음(초)
   var COOLDOWN = 0.5;      // 재생 직후 마이크 무시 시간(초)
   var MAX_DELAY = 120;
+  var BARS = 31;
 
   var $ = function (id) { return document.getElementById(id); };
-  var btn = $('btn'), statusEl = $('status'), hintEl = $('hint'), bar = $('bar'), delayEl = $('delay');
+  var btn = $('btn'), statusEl = $('status'), hintEl = $('hint'), delayEl = $('delay'), labelEl = $('label'), waveEl = $('wave');
+
+  // ---- 다크모드 ----
+  var themeBtn = $('theme');
+  function applyTheme(t, save) {
+    document.documentElement.dataset.theme = t;
+    themeBtn.textContent = t === 'dark' ? '☀️' : '🌙';
+    themeBtn.setAttribute('aria-label', t === 'dark' ? '라이트모드로 전환' : '다크모드로 전환');
+    $('themeColor').setAttribute('content', t === 'dark' ? '#0f141c' : '#eef0f3');
+    if (save) { try { localStorage.setItem('theme', t); } catch (e) {} }
+  }
+  applyTheme(document.documentElement.dataset.theme, false);
+  themeBtn.addEventListener('click', function () {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+  });
+
+  // ---- 파형 ----
+  var bars = [], levels = [];
+  for (var b = 0; b < BARS; b++) { var el = document.createElement('i'); waveEl.appendChild(el); bars.push(el); levels.push(0); }
+  function drawWave() {
+    for (var k = 0; k < BARS; k++) bars[k].style.height = (6 + Math.min(1, levels[k]) * 50) + 'px';
+  }
+  function pushLevel(v) { levels.push(v); levels.shift(); drawWave(); }
+  function clearWave() { for (var k = 0; k < BARS; k++) levels[k] = 0; drawWave(); }
 
   // 저장된 대기 시간 복원
   try {
@@ -99,7 +168,7 @@
   var ctx = null, stream = null, source = null, proc = null, wakeLock = null;
   var running = false, session = 0;
   var state = 'idle';        // idle | listening | recording | waiting | playing
-  var timer = null, countdown = null, playNode = null, cooldownUntil = 0;
+  var timer = null, countdown = null, playNode = null;
 
   var preroll = [], prerollLen = 0;
   var chunks = [], total = 0;
@@ -110,6 +179,12 @@
     document.body.dataset.state = s;
     if (text !== undefined) statusEl.textContent = text;
     hintEl.textContent = hint || '';
+  }
+
+  function setRunUI(on) {
+    document.body.dataset.run = on ? '1' : '0';
+    labelEl.innerHTML = on ? '정지<small>버튼을 누르면 멈춥니다</small>' : '시작<small>버튼을 누르면 시작합니다</small>';
+    btn.setAttribute('aria-label', on ? '정지' : '시작');
   }
 
   // ---- 시작 / 정지 ----
@@ -130,8 +205,7 @@
 
     var mine = ++session;
     running = true;
-    document.body.dataset.run = '1';
-    btn.textContent = '정지';
+    setRunUI(true);
     setState('idle', '마이크 연결 중…');
 
     navigator.mediaDevices.getUserMedia({
@@ -166,9 +240,8 @@
     if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
     releaseWakeLock();
     preroll = []; prerollLen = 0; chunks = []; total = 0;
-    bar.style.width = '0';
-    document.body.dataset.run = '0';
-    btn.textContent = '시작';
+    clearWave();
+    setRunUI(false);
     setState('idle', '시작 버튼을 누르세요');
   }
 
@@ -203,7 +276,7 @@
     var rms = Math.sqrt(sum / n);
     var dur = n / ctx.sampleRate;
 
-    bar.style.width = Math.min(100, rms * 600) + '%';
+    pushLevel((state === 'listening' || state === 'recording') ? Math.min(1, rms * 8) : 0);
 
     if (state === 'listening') {
       var th = Math.max(0.015, noise * 4);

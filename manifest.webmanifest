@@ -1,6 +1,6 @@
 {
-  "name": "따라말하기",
-  "short_name": "따라말하기",
+  "name": "수핑앵무새",
+  "short_name": "수핑앵무새",
   "description": "내가 말한 내용을 녹음했다가 설정한 시간 뒤에 다시 들려줍니다",
   "lang": "ko",
   "start_url": "./index.html",
