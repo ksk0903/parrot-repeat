@@ -112,9 +112,9 @@
       </span>
     </label>
     <label class="delay">
-      재생 속도<small>0.5 ~ 2.0배</small>
+      재생 속도<small>0.5 ~ 3.0배</small>
       <span class="row">
-        <input id="speed" type="number" inputmode="decimal" min="0.5" max="2" step="0.1" value="1">
+        <input id="speed" type="number" inputmode="decimal" min="0.5" max="3" step="0.1" value="1">
         배
       </span>
     </label>
@@ -184,7 +184,7 @@
   function getSpeed() {
     var v = parseFloat(String(speedEl.value).replace(',', '.'));
     if (!isFinite(v)) v = 1;
-    return Math.min(2, Math.max(0.5, v));
+    return Math.min(3, Math.max(0.5, v));
   }
   speedEl.addEventListener('input', function () {
     try { localStorage.setItem('speed', String(speedEl.value)); } catch (e) {}
